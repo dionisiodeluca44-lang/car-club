@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { normalizeVehicleAdminProfile } from "../../shared/vehicleAdminProfile.js";
 
 const adminPassword = process.env.ADMIN_PORTAL_PASSWORD;
 const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -237,6 +238,24 @@ async function addVehicle(payload) {
     console.error("Could not add vehicle", error);
     return json(error.code === "23505" ? 409 : 500, { error: error.code === "23505" ? "That VIN is already assigned to another vehicle." : "Could not add the vehicle to this client." });
   }
+  const adminProfile = normalizeVehicleAdminProfile(payload.adminProfile);
+  const { data: savedAdminProfile, error: adminProfileError } = await supabase.from("vehicle_admin_profiles").upsert({
+    vehicle_id: data.id,
+    user_id: memberId,
+    profile: adminProfile,
+    profile_version: 1,
+    updated_at: new Date().toISOString(),
+  }, { onConflict: "vehicle_id" }).select("profile").single();
+  if (adminProfileError) {
+    console.error("Could not save confidential vehicle service profile", adminProfileError);
+    await supabase.from("vehicles").delete().eq("id", data.id).eq("user_id", memberId);
+    const migrationMissing = ["42P01", "PGRST205"].includes(adminProfileError.code);
+    return json(migrationMissing ? 503 : 500, {
+      error: migrationMissing
+        ? "Run the admin vehicle service profile SQL migration before adding vehicles from Client Management."
+        : "The confidential service profile could not be saved, so no vehicle was added.",
+    });
+  }
   if (mileage != null) {
     const { error: mileageError } = await supabase.from("vehicle_mileage_readings").insert({
       vehicle_id: data.id,
@@ -250,8 +269,8 @@ async function addVehicle(payload) {
     });
     if (mileageError) console.error("Vehicle added but initial mileage history could not be created", mileageError);
   }
-  await audit({ action: "admin_add_vehicle", entityId: data.id, entityType: "vehicle", nextValue: data });
-  return json(201, { vehicle: { ...data, customer: member, label: vehicleLabel(data) } });
+  await audit({ action: "admin_add_vehicle", entityId: data.id, entityType: "vehicle", nextValue: { ...data, admin_profile: savedAdminProfile?.profile || adminProfile } });
+  return json(201, { vehicle: { ...data, admin_profile: savedAdminProfile?.profile || adminProfile, customer: member, label: vehicleLabel(data) } });
 }
 
 async function createBooking(payload) {

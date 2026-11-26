@@ -8603,7 +8603,7 @@ textarea:focus {
 }
 
 .admin-vehicle-edit-dialog {
-  width: min(820px, 100%);
+  width: min(1040px, 100%);
 }
 
 .admin-vin-editor {
@@ -10808,6 +10808,167 @@ textarea:focus {
   margin-top: 0.2rem;
 }
 
+.admin-service-profile-fields {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 0.75rem;
+  margin-top: 0.45rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid rgba(229, 200, 121, 0.22);
+}
+
+.admin-service-profile-fields > header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.admin-service-profile-fields > header h3,
+.admin-service-profile-fields > header .eyebrow,
+.admin-service-profile-fields > p {
+  margin: 0;
+}
+
+.admin-service-profile-fields > header h3 {
+  margin-top: 0.2rem;
+}
+
+.admin-service-profile-fields > header > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--gold-bright);
+  font-size: 0.68rem;
+  font-weight: 900;
+  text-align: right;
+}
+
+.admin-service-profile-fields > p {
+  max-width: 850px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.55;
+}
+
+.admin-service-profile-sections {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.admin-service-profile-sections details {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.admin-service-profile-sections summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.8rem 0.9rem;
+  color: var(--ink);
+  cursor: pointer;
+  list-style: none;
+}
+
+.admin-service-profile-sections summary::-webkit-details-marker {
+  display: none;
+}
+
+.admin-service-profile-sections summary > span {
+  display: grid;
+  gap: 0.18rem;
+}
+
+.admin-service-profile-sections summary strong {
+  font-size: 0.8rem;
+}
+
+.admin-service-profile-sections summary small {
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.admin-service-profile-sections summary svg {
+  flex: 0 0 auto;
+  color: var(--gold-bright);
+  transition: transform 150ms ease;
+}
+
+.admin-service-profile-sections details[open] summary {
+  border-bottom: 1px solid var(--line);
+  background: rgba(201, 164, 92, 0.05);
+}
+
+.admin-service-profile-sections details[open] summary svg {
+  transform: rotate(90deg);
+}
+
+.admin-service-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.7rem;
+  padding: 0.85rem;
+}
+
+.admin-service-profile-grid label:not(.admin-service-check) {
+  display: grid;
+  align-content: start;
+  gap: 0.35rem;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 850;
+}
+
+.admin-service-profile-grid input:not([type="checkbox"]),
+.admin-service-profile-grid select,
+.admin-service-profile-grid textarea {
+  width: 100%;
+  min-height: 2.65rem;
+  padding: 0.65rem 0.72rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.32);
+  color: var(--ink);
+  font: inherit;
+}
+
+.admin-service-profile-grid textarea {
+  min-height: 5rem;
+  resize: vertical;
+}
+
+.admin-service-profile-grid .wide {
+  grid-column: 1 / -1;
+}
+
+.admin-service-check {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 2.65rem;
+  padding: 0.65rem 0.72rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--soft);
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.admin-service-check input {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+  accent-color: var(--gold-bright);
+}
+
 .admin-inline-input {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -12544,6 +12705,23 @@ textarea:focus {
 
   .admin-client-section-heading > span {
     text-align: left;
+  }
+
+  .admin-service-profile-fields > header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .admin-service-profile-fields > header > span {
+    text-align: left;
+  }
+
+  .admin-service-profile-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-service-profile-grid .wide {
+    grid-column: 1;
   }
 
   .admin-client-vehicle-list > article {

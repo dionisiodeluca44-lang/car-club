@@ -6,6 +6,7 @@ import { discoverVehicleMaintenanceRules } from "../lib/maintenanceRuleAutomatio
 import { getOutreachIntelligence, runOutreachIntelligence } from "../lib/outreachIntelligence.js";
 import { unresolvedAutomaticRule, vehicleRuleSignature, verifiedRuleCanAutoActivate } from "../../shared/maintenanceRuleAutomation.js";
 import { isValidVin, normalizeVin } from "../../shared/vinDecoder.js";
+import { normalizeVehicleAdminProfile } from "../../shared/vehicleAdminProfile.js";
 
 const adminPassword = process.env.ADMIN_PORTAL_PASSWORD;
 const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -58,12 +59,13 @@ async function audit({ action, entityId, entityType, nextValue, previousValue })
 }
 
 async function getVehicleIntelligence() {
-  const [profilesResult, vehiclesResult, mileageResult, historyResult, requestsResult] = await Promise.all([
+  const [profilesResult, vehiclesResult, mileageResult, historyResult, requestsResult, adminProfilesResult] = await Promise.all([
     supabase.from("profiles").select("id, email, full_name, phone, plan, subscription_status, created_at"),
     supabase.from("vehicles").select("*").order("updated_at", { ascending: false }),
     supabase.from("vehicle_mileage_readings").select("*").order("recorded_at", { ascending: false }),
     supabase.from("vehicle_service_history").select("*").order("service_date", { ascending: false }),
     supabase.from("service_requests").select("*").neq("status", "Archived").order("created_at", { ascending: false }),
+    supabase.from("vehicle_admin_profiles").select("vehicle_id, user_id, profile, profile_version, updated_at"),
   ]);
 
   const migrationError = [vehiclesResult, mileageResult, historyResult, requestsResult].find((result) => result.error)?.error;
@@ -71,8 +73,12 @@ async function getVehicleIntelligence() {
     throw Object.assign(new Error(`Vehicle Intelligence data is unavailable: ${migrationError.message}`), { statusCode: 503 });
   }
   if (profilesResult.error) throw profilesResult.error;
+  if (adminProfilesResult.error && !["42P01", "PGRST205"].includes(adminProfilesResult.error.code)) {
+    throw adminProfilesResult.error;
+  }
 
   const profiles = new Map((profilesResult.data || []).map((profile) => [profile.id, profile]));
+  const adminProfiles = new Map((adminProfilesResult.data || []).map((profile) => [profile.vehicle_id, profile]));
   const readingsByVehicle = new Map();
   const historyByVehicle = new Map();
   const requestsByVehicle = new Map();
@@ -123,6 +129,8 @@ async function getVehicleIntelligence() {
 
   const vehicles = (vehiclesResult.data || []).map((vehicle) => ({
     ...vehicle,
+    admin_profile: adminProfiles.get(vehicle.id)?.profile || {},
+    admin_profile_updated_at: adminProfiles.get(vehicle.id)?.updated_at || null,
     customer: profiles.get(vehicle.user_id) || null,
     mileage_readings: readingsByVehicle.get(vehicle.id) || [],
     service_history: historyByVehicle.get(vehicle.id) || [],
@@ -234,6 +242,24 @@ async function adminUpdateVehicle(payload) {
   }
 
   const now = new Date().toISOString();
+  const nextAdminProfile = normalizeVehicleAdminProfile(payload.adminProfile);
+  const { data: previousAdminProfile, error: previousAdminProfileError } = await supabase
+    .from("vehicle_admin_profiles")
+    .select("profile, profile_version")
+    .eq("vehicle_id", vehicle.id)
+    .maybeSingle();
+  if (previousAdminProfileError && !["42P01", "PGRST205"].includes(previousAdminProfileError.code)) throw previousAdminProfileError;
+  if (["42P01", "PGRST205"].includes(previousAdminProfileError?.code)) {
+    throw Object.assign(new Error("Run the admin vehicle service profile SQL migration before saving confidential vehicle details."), { statusCode: 503 });
+  }
+  const { error: adminProfileError } = await supabase.from("vehicle_admin_profiles").upsert({
+    vehicle_id: vehicle.id,
+    user_id: vehicle.user_id,
+    profile: nextAdminProfile,
+    profile_version: 1,
+    updated_at: now,
+  }, { onConflict: "vehicle_id" });
+  if (adminProfileError) throw adminProfileError;
   const update = {
     year: year || null,
     make: clean(payload.make, 120) || null,
@@ -254,15 +280,26 @@ async function adminUpdateVehicle(payload) {
     updated_at: now,
   };
   const { data, error } = await supabase.from("vehicles").update(update).eq("id", vehicle.id).select("*").single();
-  if (error) throw error;
+  if (error) {
+    if (previousAdminProfile) {
+      await supabase.from("vehicle_admin_profiles").update({
+        profile: previousAdminProfile.profile || {},
+        profile_version: previousAdminProfile.profile_version || 1,
+        updated_at: now,
+      }).eq("vehicle_id", vehicle.id);
+    } else {
+      await supabase.from("vehicle_admin_profiles").delete().eq("vehicle_id", vehicle.id);
+    }
+    throw error;
+  }
   await audit({
     action: "admin_update_vehicle",
     entityId: vehicle.id,
     entityType: "vehicle",
-    previousValue: vehicle,
-    nextValue: data,
+    previousValue: { ...vehicle, admin_profile: previousAdminProfile?.profile || {} },
+    nextValue: { ...data, admin_profile: nextAdminProfile },
   });
-  return data;
+  return { ...data, admin_profile: nextAdminProfile, admin_profile_updated_at: now };
 }
 
 async function recordService(payload) {

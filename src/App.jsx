@@ -91,6 +91,11 @@ import { automationStatusForRule, unresolvedAutomaticRule, vehicleRuleSignature 
 import { buildAdminCalendarEvents } from "../shared/adminCalendar";
 import { canArchivePastBooking } from "../shared/adminBooking";
 import { decodedVehicleFields, isValidVin, mergeDecodedVehicleDetails, normalizeVin } from "../shared/vinDecoder";
+import {
+  emptyVehicleAdminProfile,
+  normalizeVehicleAdminProfile,
+  vehicleAdminProfileSections,
+} from "../shared/vehicleAdminProfile";
 
 const services = [
   {
@@ -5261,7 +5266,7 @@ function AdminClientManagement({ members, onAction, onOpenBooking, onVehicleUpda
 
         {section === "vehicles" && <div className="admin-client-vehicles">
           <div className="admin-client-section-heading"><div><p className="eyebrow">Garage management</p><h3>Client vehicles</h3></div><span>Records remain linked to this account</span></div>
-          <div className="admin-client-vehicle-list">{memberVehicles.length ? memberVehicles.map((vehicle) => <article key={vehicle.id}><span className="admin-member-avatar"><Car size={18} /></span><div><strong>{vehicleLabel(vehicle)}</strong><small>{vehicle.vin || "VIN not recorded"}</small><small>{vehicle.mileage != null ? `${Number(vehicle.mileage).toLocaleString()} ${vehicle.mileage_unit || "km"}` : "Odometer not recorded"}</small></div><div><button className="button secondary compact-button" onClick={() => setEditingVehicle(vehicle)} type="button">Edit</button><button className="button secondary compact-button danger-button" disabled={working === `archive-${vehicle.id}`} onClick={() => archiveVehicle(vehicle)} type="button">Archive</button></div></article>) : <div className="admin-list-empty">No active vehicles are registered for this client.</div>}</div>
+          <div className="admin-client-vehicle-list">{memberVehicles.length ? memberVehicles.map((vehicle) => <article key={vehicle.id}><span className="admin-member-avatar"><Car size={18} /></span><div><strong>{vehicleLabel(vehicle)}</strong><small>{vehicle.vin || "VIN not recorded"}</small><small>{vehicle.mileage != null ? `${Number(vehicle.mileage).toLocaleString()} ${vehicle.mileage_unit || "km"}` : "Odometer not recorded"}</small><small>{vehicle.admin_profile?.nextAction ? `Next: ${vehicle.admin_profile.nextAction}${vehicle.admin_profile.nextActionDate ? ` · ${vehicle.admin_profile.nextActionDate}` : ""}` : "Internal service profile ready to complete"}</small></div><div><button className="button secondary compact-button" onClick={() => setEditingVehicle(vehicle)} type="button">Edit full record</button><button className="button secondary compact-button danger-button" disabled={working === `archive-${vehicle.id}`} onClick={() => archiveVehicle(vehicle)} type="button">Archive</button></div></article>) : <div className="admin-list-empty">No active vehicles are registered for this client.</div>}</div>
           <form className="admin-client-form admin-add-vehicle-form" onSubmit={addVehicle}>
             <div className="admin-client-section-heading wide"><div><p className="eyebrow">Add to garage</p><h3>New vehicle</h3></div><span>VIN lookup fills blank details automatically</span></div>
             <label className="wide">VIN<div className="admin-inline-input"><input maxLength={17} onChange={(event) => setNewVehicle((current) => ({ ...current, vin: normalizeVin(event.target.value) }))} placeholder="17-character VIN (optional)" value={newVehicle.vin} /><button className="button secondary compact-button" disabled={!isValidVin(newVehicle.vin) || vinLookup.status === "loading"} onClick={lookupNewVehicleVin} type="button">{vinLookup.status === "loading" ? "Looking up…" : "Look up VIN"}</button></div>{vinLookup.message && <small className={`vin-lookup-status ${vinLookup.status}`}>{vinLookup.message}</small>}</label>
@@ -5269,9 +5274,17 @@ function AdminClientManagement({ members, onAction, onOpenBooking, onVehicleUpda
             <label>Make<input onChange={(event) => setNewVehicle((current) => ({ ...current, make: event.target.value }))} required value={newVehicle.make} /></label>
             <label>Model<input onChange={(event) => setNewVehicle((current) => ({ ...current, model: event.target.value }))} required value={newVehicle.model} /></label>
             <label>Trim<input onChange={(event) => setNewVehicle((current) => ({ ...current, trim: event.target.value }))} value={newVehicle.trim} /></label>
+            <label>Engine<input onChange={(event) => setNewVehicle((current) => ({ ...current, engine: event.target.value }))} value={newVehicle.engine} /></label>
+            <label>Horsepower<input inputMode="numeric" onChange={(event) => setNewVehicle((current) => ({ ...current, horsepower: event.target.value }))} value={newVehicle.horsepower} /></label>
+            <label>Transmission<input onChange={(event) => setNewVehicle((current) => ({ ...current, transmission: event.target.value }))} value={newVehicle.transmission} /></label>
+            <label>Drivetrain<select onChange={(event) => setNewVehicle((current) => ({ ...current, drivetrain: event.target.value }))} value={newVehicle.drivetrain}><option value="">Not recorded</option><option>FWD</option><option>RWD</option><option>AWD</option><option>4WD</option></select></label>
+            <label>Fuel type<input onChange={(event) => setNewVehicle((current) => ({ ...current, fuelType: event.target.value }))} value={newVehicle.fuelType} /></label>
+            <label>Primary use<input onChange={(event) => setNewVehicle((current) => ({ ...current, usage: event.target.value }))} placeholder="Daily, seasonal, collection…" value={newVehicle.usage} /></label>
+            <label>Ownership<select onChange={(event) => setNewVehicle((current) => ({ ...current, ownershipStatus: event.target.value }))} value={newVehicle.ownershipStatus}><option value="owned">Owned</option><option value="leased">Leased</option><option value="financed">Financed</option><option value="consigned">Consigned</option><option value="other">Other</option></select></label>
             <label>Odometer<input min="0" onChange={(event) => setNewVehicle((current) => ({ ...current, mileage: event.target.value }))} type="number" value={newVehicle.mileage} /></label>
             <label>Unit<select onChange={(event) => setNewVehicle((current) => ({ ...current, mileageUnit: event.target.value }))} value={newVehicle.mileageUnit}><option value="km">Kilometres</option><option value="mi">Miles</option></select></label>
-            <button className="button primary compact-button" disabled={working === "add-vehicle"} type="submit">{working === "add-vehicle" ? "Adding…" : "Add Vehicle"}</button>
+            <AdminVehicleServiceProfileFields onChange={(adminProfile) => setNewVehicle((current) => ({ ...current, adminProfile }))} profile={newVehicle.adminProfile} />
+            <button className="button primary compact-button wide" disabled={working === "add-vehicle"} type="submit">{working === "add-vehicle" ? "Adding…" : "Add Vehicle and Private Service Profile"}</button>
           </form>
         </div>}
 
@@ -5624,6 +5637,50 @@ function AdminVehicleServiceCalendars({ vehicles }) {
   );
 }
 
+function AdminVehicleServiceProfileFields({ onChange, profile }) {
+  const value = { ...emptyVehicleAdminProfile(), ...(profile || {}) };
+
+  function updateField(key, nextValue) {
+    onChange({ ...value, [key]: nextValue });
+  }
+
+  return <section className="admin-service-profile-fields wide">
+    <header>
+      <div><p className="eyebrow">Confidential operations record</p><h3>Service intake and tracking</h3></div>
+      <span><ShieldCheck size={15} /> Admin only · never shown in the member app</span>
+    </header>
+    <p>Complete what is known now and return later for missing details. These answers support maintenance forecasting, warranty checks, pickup logistics, and proactive follow-up.</p>
+    <div className="admin-service-profile-sections">
+      {vehicleAdminProfileSections.map((section) => <details key={section.id}>
+        <summary><span><strong>{section.title}</strong><small>{section.description}</small></span><ChevronRight size={17} /></summary>
+        <div className="admin-service-profile-grid">
+          {section.fields.map((field) => {
+            if (field.type === "checkbox") {
+              return <label className={`admin-service-check ${field.wide ? "wide" : ""}`} key={field.key}>
+                <input checked={Boolean(value[field.key])} onChange={(event) => updateField(field.key, event.target.checked)} type="checkbox" />
+                <span>{field.label}</span>
+              </label>;
+            }
+            const common = {
+              name: field.key,
+              onChange: (event) => updateField(field.key, event.target.value),
+              placeholder: field.placeholder || "",
+              value: value[field.key] ?? "",
+            };
+            return <label className={field.wide ? "wide" : ""} key={field.key}>{field.label}
+              {field.type === "textarea"
+                ? <textarea {...common} rows={3} />
+                : field.type === "select"
+                  ? <select {...common}>{field.options.map((option) => <option key={option || "empty"} value={option}>{option || "Not recorded"}</option>)}</select>
+                  : <input {...common} max={field.max} min={field.min} step={field.step} type={field.type} />}
+            </label>;
+          })}
+        </div>
+      </details>)}
+    </div>
+  </section>;
+}
+
 function adminVehicleForm(vehicle = {}) {
   return {
     year: vehicle.year || "",
@@ -5638,6 +5695,7 @@ function adminVehicleForm(vehicle = {}) {
     horsepower: vehicle.horsepower || "",
     usage: vehicle.usage || "",
     ownershipStatus: vehicle.ownership_status || "owned",
+    adminProfile: normalizeVehicleAdminProfile(vehicle.admin_profile || {}),
   };
 }
 
@@ -5721,6 +5779,7 @@ function AdminVehicleEditDialog({ onClose, onSave, saving, vehicle }) {
           <label>Ownership<select onChange={(event) => updateField("ownershipStatus", event.target.value)} value={details.ownershipStatus}><option value="owned">Owned</option><option value="leased">Leased</option><option value="financed">Financed</option><option value="consigned">Consigned</option><option value="other">Other</option></select></label>
           <label>Current odometer<input aria-describedby="admin-edit-odometer-help" readOnly value={vehicle.mileage ? `${Number(vehicle.mileage).toLocaleString()} ${vehicle.mileage_unit || "km"}` : "No reading recorded"} /><small id="admin-edit-odometer-help">Update mileage from the calendar or vehicle profile so its history stays accurate.</small></label>
         </div>
+        <AdminVehicleServiceProfileFields onChange={(adminProfile) => updateField("adminProfile", adminProfile)} profile={details.adminProfile} />
         <p className="admin-vehicle-edit-note">Saving queues the maintenance schedule for recalculation. VIN lookup only fills blank fields and never replaces details already recorded.</p>
         <footer><button className="button secondary" disabled={saving} onClick={onClose} type="button">Cancel</button><button className="button primary" disabled={saving} type="submit">{saving ? "Saving…" : "Save vehicle"}</button></footer>
       </form>
