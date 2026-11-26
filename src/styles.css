@@ -10611,6 +10611,245 @@ textarea:focus {
   font-weight: 900;
 }
 
+.admin-client-management {
+  display: grid;
+  grid-template-columns: minmax(310px, 0.58fr) minmax(0, 1.42fr);
+  align-items: start;
+  gap: 0.8rem;
+}
+
+.admin-client-directory-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.55rem;
+  padding: 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.admin-client-directory-tools .admin-search-field {
+  margin: 0;
+}
+
+.admin-client-directory-tools .button {
+  min-height: 2.65rem;
+  white-space: nowrap;
+}
+
+.admin-create-client-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+  padding: 0.8rem;
+  border-bottom: 1px solid rgba(229, 200, 121, 0.28);
+  background: rgba(201, 164, 92, 0.055);
+}
+
+.admin-create-client-form > strong,
+.admin-create-client-form .wide {
+  grid-column: 1 / -1;
+}
+
+.admin-create-client-form > strong {
+  color: var(--gold-bright);
+  font-size: 0.82rem;
+}
+
+.admin-create-client-form label,
+.admin-client-form label {
+  display: grid;
+  align-content: start;
+  gap: 0.35rem;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 850;
+}
+
+.admin-create-client-form input,
+.admin-create-client-form select,
+.admin-client-form input,
+.admin-client-form select,
+.admin-client-form textarea {
+  width: 100%;
+}
+
+.admin-client-workspace {
+  min-width: 0;
+}
+
+.admin-client-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.35rem;
+  padding: 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.admin-client-tabs button {
+  min-height: 2.5rem;
+  padding: 0.55rem;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.admin-client-tabs button:hover,
+.admin-client-tabs button.active {
+  border-color: rgba(229, 200, 121, 0.3);
+  background: rgba(201, 164, 92, 0.1);
+  color: var(--gold-bright);
+}
+
+.admin-client-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.admin-client-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 0.75rem;
+  padding: 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.admin-client-form .wide,
+.admin-client-section-heading {
+  grid-column: 1 / -1;
+}
+
+.admin-client-form label > small {
+  color: var(--muted);
+  font-size: 0.66rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.admin-client-section-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.7rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.admin-client-section-heading .eyebrow,
+.admin-client-section-heading h3 {
+  margin: 0;
+}
+
+.admin-client-section-heading h3 {
+  margin-top: 0.2rem;
+}
+
+.admin-client-section-heading > span {
+  color: var(--muted);
+  font-size: 0.7rem;
+  text-align: right;
+}
+
+.admin-client-vehicles {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.admin-client-vehicle-list {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.admin-client-vehicle-list > article {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.admin-client-vehicle-list > article > div:nth-child(2) {
+  display: grid;
+  gap: 0.18rem;
+  min-width: 0;
+}
+
+.admin-client-vehicle-list > article > div:last-child {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.admin-client-vehicle-list strong,
+.admin-client-vehicle-list small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-client-vehicle-list small {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.admin-add-vehicle-form {
+  margin-top: 0.2rem;
+}
+
+.admin-inline-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+}
+
+.admin-inline-input .button {
+  min-height: 2.65rem;
+  white-space: nowrap;
+}
+
+.admin-client-booking-form {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.admin-password-reset-form {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(180px, 0.8fr) auto;
+  align-items: end;
+  gap: 0.65rem;
+  padding: 0.85rem;
+  border: 1px solid rgba(229, 200, 121, 0.2);
+  border-radius: var(--radius);
+  background: rgba(201, 164, 92, 0.04);
+}
+
+.admin-password-reset-form > div {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.admin-password-reset-form small {
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 1.4;
+}
+
+.admin-password-reset-form input,
+.admin-password-reset-form .button {
+  min-height: 2.65rem;
+}
+
 .admin-member-contact {
   display: grid;
   gap: 0.7rem;
@@ -12188,7 +12427,8 @@ textarea:focus {
 
 @media (max-width: 980px) {
   .admin-booking-layout,
-  .admin-member-directory {
+  .admin-member-directory,
+  .admin-client-management {
     grid-template-columns: 1fr;
   }
 
@@ -12278,6 +12518,41 @@ textarea:focus {
 
   .admin-member-activity > header {
     align-items: flex-start;
+  }
+
+  .admin-client-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-client-form,
+  .admin-client-booking-form,
+  .admin-create-client-form,
+  .admin-password-reset-form {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-client-form .wide,
+  .admin-client-section-heading,
+  .admin-create-client-form > strong,
+  .admin-create-client-form .wide {
+    grid-column: 1;
+  }
+
+  .admin-client-section-heading {
+    align-items: flex-start;
+  }
+
+  .admin-client-section-heading > span {
+    text-align: left;
+  }
+
+  .admin-client-vehicle-list > article {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .admin-client-vehicle-list > article > div:last-child {
+    grid-column: 2;
+    flex-wrap: wrap;
   }
 
   .admin-member-timeline > button {

@@ -5073,46 +5073,222 @@ function AdminBookingWorkspace({ onArchivePastBooking, onCancel, onCreatePayment
   );
 }
 
-function AdminMemberDirectory({ members, onOpenBooking, requests }) {
+function AdminClientManagement({ members, onAction, onOpenBooking, onVehicleUpdate, requests, vehicles }) {
   const [query, setQuery] = useState("");
   const [selectedMemberId, setSelectedMemberId] = useState("");
+  const [section, setSection] = useState("overview");
+  const [showCreateClient, setShowCreateClient] = useState(false);
+  const [working, setWorking] = useState("");
+  const [editingVehicle, setEditingVehicle] = useState(null);
+  const [newVehicle, setNewVehicle] = useState(() => ({ ...adminVehicleForm(), mileage: "", mileageUnit: "km" }));
+  const [vinLookup, setVinLookup] = useState({ status: "", message: "" });
   const directory = useMemo(() => {
     const merged = new Map(members.map((member) => [member.id, member]));
     requests.forEach((request) => {
       if (request.user_id && !merged.has(request.user_id)) merged.set(request.user_id, { id: request.user_id, ...request.member });
     });
-    return [...merged.values()].filter((member) => [member.full_name, member.email, member.plan].some((value) => String(value || "").toLowerCase().includes(query.trim().toLowerCase())));
+    const text = query.trim().toLowerCase();
+    return [...merged.values()].filter((member) => !text || [member.full_name, member.email, member.phone, member.plan].some((value) => String(value || "").toLowerCase().includes(text)));
   }, [members, query, requests]);
-  const selectedMember = directory.find((member) => member.id === selectedMemberId) || directory[0];
+  const selectedMember = directory.find((member) => member.id === selectedMemberId) || members.find((member) => member.id === selectedMemberId) || directory[0];
   const memberRequests = requests.filter((request) => request.user_id === selectedMember?.id);
-  const totalPaid = memberRequests.reduce((total, request) => total + Number(adminPayment(request).paid_cents || 0), 0);
+  const memberVehicles = vehicles.filter((vehicle) => !vehicle.archived_at && (vehicle.user_id === selectedMember?.id || vehicle.customer?.id === selectedMember?.id));
   const totalDue = memberRequests.reduce((total, request) => total + Number(adminPayment(request).due_cents || 0), 0);
-  const selectedMemberAddresses = ensureList(selectedMember?.addresses)
-    .map((entry, index) => ({ label: entry?.label || (index === 0 ? "Primary" : `Address ${index + 1}`), address: entry?.address || entry || "" }))
-    .filter((entry) => entry.address);
+  const selectedMemberAddresses = ensureList(selectedMember?.addresses).map((entry, index) => ({ label: entry?.label || (index === 0 ? "Primary" : `Address ${index + 1}`), address: entry?.address || entry || "" })).filter((entry) => entry.address);
+
+  useEffect(() => {
+    if (!selectedMemberId && directory[0]) setSelectedMemberId(directory[0].id);
+  }, [directory, selectedMemberId]);
+
+  async function run(actionName, callback) {
+    setWorking(actionName);
+    try {
+      return await callback();
+    } catch {
+      return null;
+    } finally {
+      setWorking("");
+    }
+  }
+
+  async function createClient(event) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const result = await run("create-client", () => onAction({
+      action: "create-member",
+      fullName: form.get("fullName"),
+      email: form.get("email"),
+      phone: form.get("phone"),
+      temporaryPassword: form.get("temporaryPassword"),
+      plan: form.get("plan"),
+      subscriptionStatus: form.get("subscriptionStatus"),
+      addresses: form.get("address") ? [{ label: "Primary", address: form.get("address") }] : [],
+    }, "POST"));
+    if (!result) return;
+    if (result.member?.id) setSelectedMemberId(result.member.id);
+    setShowCreateClient(false);
+    formElement.reset();
+  }
+
+  async function saveAccount(event) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const addresses = String(form.get("addresses") || "").split("\n").map((line, index) => {
+      const [possibleLabel, ...addressParts] = line.split("|");
+      return addressParts.length ? { label: possibleLabel.trim(), address: addressParts.join("|").trim() } : { label: index === 0 ? "Primary" : `Address ${index + 1}`, address: possibleLabel.trim() };
+    }).filter((entry) => entry.address);
+    await run("save-account", () => onAction({
+      action: "update-member",
+      memberId: selectedMember.id,
+      fullName: form.get("fullName"),
+      email: form.get("email"),
+      phone: form.get("phone"),
+      plan: form.get("plan"),
+      subscriptionStatus: form.get("subscriptionStatus"),
+      addresses,
+    }, "PATCH"));
+  }
+
+  async function lookupNewVehicleVin() {
+    const vin = normalizeVin(newVehicle.vin);
+    if (!isValidVin(vin)) return;
+    setVinLookup({ status: "loading", message: "Looking up this VIN…" });
+    try {
+      const result = await decodeVehicleVin(vin);
+      const merged = mergeDecodedVehicleDetails(newVehicle, result.vehicle);
+      setNewVehicle((current) => ({ ...current, ...Object.fromEntries(Object.keys(current).map((field) => [field, merged.vehicle[field] ?? current[field]])) }));
+      setVinLookup({ status: "success", message: merged.filled.length ? `Added ${merged.filled.length} vehicle details from the VIN.` : "VIN confirmed. Existing details were kept." });
+    } catch (error) {
+      setVinLookup({ status: "error", message: error.message || "Vehicle details could not be loaded." });
+    }
+  }
+
+  async function addVehicle(event) {
+    event.preventDefault();
+    const result = await run("add-vehicle", () => onAction({ action: "add-vehicle", memberId: selectedMember.id, ...newVehicle }, "POST"));
+    if (!result) return;
+    setNewVehicle({ ...adminVehicleForm(), mileage: "", mileageUnit: "km" });
+    setVinLookup({ status: "", message: "" });
+  }
+
+  async function createAppointment(event) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const result = await run("create-booking", () => onAction({
+      action: "create-booking",
+      memberId: selectedMember.id,
+      vehicleId: form.get("vehicleId"),
+      serviceType: form.get("serviceType"),
+      preferredDate: form.get("preferredDate"),
+      preferredTime: form.get("preferredTime"),
+      status: form.get("status"),
+      quotedTotal: form.get("quotedTotal"),
+      paymentMode: form.get("paymentMode"),
+      notes: form.get("notes"),
+    }, "POST"));
+    if (!result) return;
+    formElement.reset();
+    if (result?.request?.id) onOpenBooking(result.request.id);
+  }
+
+  async function archiveVehicle(vehicle) {
+    if (!window.confirm(`Archive ${vehicleLabel(vehicle)}? Its bookings, documents, and service history will remain stored.`)) return;
+    await run(`archive-${vehicle.id}`, () => onAction({ action: "archive-vehicle", memberId: selectedMember.id, vehicleId: vehicle.id }, "PATCH"));
+  }
+
+  async function saveEditedVehicle(details) {
+    const result = await run(`edit-${editingVehicle.id}`, () => onVehicleUpdate({ action: "admin-update-vehicle", vehicleId: editingVehicle.id, ...details }));
+    if (!result && result !== undefined) return;
+    setEditingVehicle(null);
+  }
+
+  async function setClientPassword(event) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const result = await run("set-password", () => onAction({ action: "set-temporary-password", memberId: selectedMember.id, temporaryPassword: form.get("temporaryPassword") }, "PATCH"));
+    if (result) formElement.reset();
+  }
 
   return (
-    <section className="admin-member-directory">
-      <div className="admin-directory-list">
-        <label className="admin-search-field"><Search size={18} /><input aria-label="Search members" onChange={(event) => setQuery(event.target.value)} placeholder="Search members" value={query} /></label>
+    <section className="admin-client-management">
+      <aside className="admin-directory-list admin-client-directory">
+        <div className="admin-client-directory-tools">
+          <label className="admin-search-field"><Search size={18} /><input aria-label="Search clients" onChange={(event) => setQuery(event.target.value)} placeholder="Search clients" value={query} /></label>
+          <button className="button primary compact-button" onClick={() => setShowCreateClient((shown) => !shown)} type="button"><Plus size={16} /> Add client</button>
+        </div>
+        {showCreateClient && <form className="admin-create-client-form" onSubmit={createClient}>
+          <strong>Create client login</strong>
+          <label>Full name<input name="fullName" required /></label>
+          <label>Email<input name="email" required type="email" /></label>
+          <label>Phone<input name="phone" type="tel" /></label>
+          <label>Primary address<input name="address" /></label>
+          <label>Membership<select defaultValue="Essential" name="plan"><option>Essential</option><option>Premium</option><option>Collector</option></select></label>
+          <label>Account status<select defaultValue="active" name="subscriptionStatus"><option value="active">Active</option><option value="trialing">Trialing</option><option value="inactive">Inactive</option><option value="paused">Paused</option></select></label>
+          <label className="wide">Temporary password<input minLength={8} name="temporaryPassword" required type="password" /></label>
+          <button className="button primary compact-button wide" disabled={working === "create-client"} type="submit">{working === "create-client" ? "Creating…" : "Create Client Account"}</button>
+        </form>}
         <div>
-          {directory.map((member) => (
-            <button className={member.id === selectedMember?.id ? "active" : ""} key={member.id} onClick={() => setSelectedMemberId(member.id)} type="button">
-              <span className="admin-member-avatar"><User size={18} /></span>
-              <span><strong>{member.full_name || "Member"}</strong><small>{member.email || "Email pending"}</small></span>
-              <span><small>{member.plan || "No package"}</small><strong>{requests.filter((request) => request.user_id === member.id).length} bookings</strong></span>
-            </button>
-          ))}
+          {directory.map((member) => <button className={member.id === selectedMember?.id ? "active" : ""} key={member.id} onClick={() => { setSelectedMemberId(member.id); setSection("overview"); }} type="button"><span className="admin-member-avatar"><User size={18} /></span><span><strong>{member.full_name || "Member"}</strong><small>{member.email || "Email pending"}</small></span><span><small>{member.plan || "No package"}</small><strong>{member.vehicle_count ?? vehicles.filter((vehicle) => vehicle.user_id === member.id && !vehicle.archived_at).length} cars</strong></span></button>)}
         </div>
-      </div>
-      {selectedMember ? (
-        <div className="admin-member-activity">
-          <header><div><span className="admin-member-avatar"><User size={21} /></span><div><h2>{selectedMember.full_name || "Member"}</h2><p>{selectedMember.email || "Email pending"}</p></div></div><span>{selectedMember.plan || "No package"}</span></header>
-          <div className="admin-booking-facts"><div><span>Membership</span><strong>{selectedMember.subscription_status || "Unknown"}</strong><small>Account status</small></div><div><span>Service payments</span><strong>{adminMoney(totalPaid)}</strong><small>Collected</small></div><div><span>Known balance</span><strong>{adminMoney(totalDue)}</strong><small>Still due</small></div></div>
-          <section className="admin-member-contact"><h3>Contact and vehicle service locations</h3><div>{selectedMember.phone && <a href={`tel:${selectedMember.phone}`}><Phone size={17} /><span><small>Phone</small><strong>{selectedMember.phone}</strong></span></a>}{selectedMemberAddresses.map((entry) => <article key={`${entry.label}-${entry.address}`}><MapPin size={17} /><span><small>{entry.label}</small><strong>{entry.address}</strong></span></article>)}{!selectedMember.phone && selectedMemberAddresses.length === 0 && <p>No contact address has been saved yet.</p>}</div></section>
-          <section className="admin-member-timeline"><h3>Account activity</h3>{memberRequests.length ? memberRequests.map((request) => <button key={request.id} onClick={() => onOpenBooking(request.id)} type="button"><CalendarCheck size={18} /><span><strong>{request.service_type}</strong><small>{request.vehicle_label} · {adminStatusLabel(request.status)}</small></span><span><strong>{adminPaymentLabel(adminPayment(request))}</strong><small>{request.created_at ? new Date(request.created_at).toLocaleDateString() : ""}</small></span><ChevronRight size={17} /></button>) : <p>No booking activity yet.</p>}</section>
-        </div>
-      ) : <div className="admin-list-empty">No members match this search.</div>}
+      </aside>
+      {selectedMember ? <div className="admin-member-activity admin-client-workspace">
+        <header><div><span className="admin-member-avatar"><User size={21} /></span><div><h2>{selectedMember.full_name || "Member"}</h2><p>{selectedMember.email || "Email pending"}</p></div></div><span>{selectedMember.plan || "No package"}</span></header>
+        <nav className="admin-client-tabs" aria-label="Client management sections">
+          {[{ id: "overview", label: "Overview" }, { id: "account", label: "Account" }, { id: "vehicles", label: `Vehicles (${memberVehicles.length})` }, { id: "appointment", label: "Book appointment" }].map((item) => <button className={section === item.id ? "active" : ""} key={item.id} onClick={() => setSection(item.id)} type="button">{item.label}</button>)}
+        </nav>
+
+        {section === "overview" && <>
+          <div className="admin-booking-facts"><div><span>Membership</span><strong>{selectedMember.subscription_status || "Unknown"}</strong><small>Account status</small></div><div><span>Vehicles</span><strong>{memberVehicles.length}</strong><small>Active garage records</small></div><div><span>Bookings</span><strong>{memberRequests.length}</strong><small>{adminMoney(totalDue)} known balance</small></div></div>
+          <section className="admin-member-contact"><h3>Client contact</h3><div>{selectedMember.phone && <a href={`tel:${selectedMember.phone}`}><Phone size={17} /><span><small>Phone</small><strong>{selectedMember.phone}</strong></span></a>}{selectedMemberAddresses.map((entry) => <article key={`${entry.label}-${entry.address}`}><MapPin size={17} /><span><small>{entry.label}</small><strong>{entry.address}</strong></span></article>)}{!selectedMember.phone && selectedMemberAddresses.length === 0 && <p>No contact address has been saved yet.</p>}</div></section>
+          <div className="admin-client-quick-actions"><button className="button primary compact-button" onClick={() => setSection("appointment")} type="button"><CalendarCheck size={16} /> Book appointment</button><button className="button secondary compact-button" onClick={() => setSection("vehicles")} type="button"><Car size={16} /> Manage cars</button><button className="button secondary compact-button" onClick={() => setSection("account")} type="button"><User size={16} /> Edit account</button></div>
+          <section className="admin-member-timeline"><h3>Recent booking activity</h3>{memberRequests.length ? memberRequests.map((request) => <button key={request.id} onClick={() => onOpenBooking(request.id)} type="button"><CalendarCheck size={18} /><span><strong>{request.service_type}</strong><small>{request.vehicle_label} · {adminStatusLabel(request.status)}</small></span><span><strong>{adminPaymentLabel(adminPayment(request))}</strong><small>{request.preferred_date || (request.created_at ? new Date(request.created_at).toLocaleDateString() : "")}</small></span><ChevronRight size={17} /></button>) : <p>No booking activity yet.</p>}</section>
+        </>}
+
+        {section === "account" && <form className="admin-client-form" key={selectedMember.id} onSubmit={saveAccount}>
+          <div className="admin-client-section-heading"><div><p className="eyebrow">Client account</p><h3>Contact and membership</h3></div><span>Changes sync to the member login</span></div>
+          <label>Full name<input defaultValue={selectedMember.full_name || ""} name="fullName" required /></label>
+          <label>Email<input defaultValue={selectedMember.email || ""} name="email" required type="email" /></label>
+          <label>Phone<input defaultValue={selectedMember.phone || ""} name="phone" type="tel" /></label>
+          <label>Membership<select defaultValue={selectedMember.plan || "Essential"} name="plan"><option>Essential</option><option>Premium</option><option>Collector</option></select></label>
+          <label>Account status<select defaultValue={selectedMember.subscription_status || "inactive"} name="subscriptionStatus"><option value="pending">Pending</option><option value="active">Active</option><option value="trialing">Trialing</option><option value="inactive">Inactive</option><option value="past_due">Past due</option><option value="unpaid">Unpaid</option><option value="paused">Paused</option><option value="canceled">Canceled</option></select></label>
+          <label className="wide">Addresses <small>One per line. Use “Label | Address” to preserve a custom label.</small><textarea defaultValue={selectedMemberAddresses.map((entry) => `${entry.label} | ${entry.address}`).join("\n")} name="addresses" rows={4} /></label>
+          <button className="button primary compact-button" disabled={working === "save-account"} type="submit">{working === "save-account" ? "Saving…" : "Save Client Account"}</button>
+        </form>}
+        {section === "account" && <form className="admin-password-reset-form" onSubmit={setClientPassword}><div><strong>Set a temporary password</strong><small>Give it to the client securely. They can change it after signing in.</small></div><input aria-label="Temporary password" minLength={8} name="temporaryPassword" placeholder="At least 8 characters" required type="password" /><button className="button secondary compact-button" disabled={working === "set-password"} type="submit">{working === "set-password" ? "Updating…" : "Update Password"}</button></form>}
+
+        {section === "vehicles" && <div className="admin-client-vehicles">
+          <div className="admin-client-section-heading"><div><p className="eyebrow">Garage management</p><h3>Client vehicles</h3></div><span>Records remain linked to this account</span></div>
+          <div className="admin-client-vehicle-list">{memberVehicles.length ? memberVehicles.map((vehicle) => <article key={vehicle.id}><span className="admin-member-avatar"><Car size={18} /></span><div><strong>{vehicleLabel(vehicle)}</strong><small>{vehicle.vin || "VIN not recorded"}</small><small>{vehicle.mileage != null ? `${Number(vehicle.mileage).toLocaleString()} ${vehicle.mileage_unit || "km"}` : "Odometer not recorded"}</small></div><div><button className="button secondary compact-button" onClick={() => setEditingVehicle(vehicle)} type="button">Edit</button><button className="button secondary compact-button danger-button" disabled={working === `archive-${vehicle.id}`} onClick={() => archiveVehicle(vehicle)} type="button">Archive</button></div></article>) : <div className="admin-list-empty">No active vehicles are registered for this client.</div>}</div>
+          <form className="admin-client-form admin-add-vehicle-form" onSubmit={addVehicle}>
+            <div className="admin-client-section-heading wide"><div><p className="eyebrow">Add to garage</p><h3>New vehicle</h3></div><span>VIN lookup fills blank details automatically</span></div>
+            <label className="wide">VIN<div className="admin-inline-input"><input maxLength={17} onChange={(event) => setNewVehicle((current) => ({ ...current, vin: normalizeVin(event.target.value) }))} placeholder="17-character VIN (optional)" value={newVehicle.vin} /><button className="button secondary compact-button" disabled={!isValidVin(newVehicle.vin) || vinLookup.status === "loading"} onClick={lookupNewVehicleVin} type="button">{vinLookup.status === "loading" ? "Looking up…" : "Look up VIN"}</button></div>{vinLookup.message && <small className={`vin-lookup-status ${vinLookup.status}`}>{vinLookup.message}</small>}</label>
+            <label>Year<input max={new Date().getFullYear() + 2} min="1886" onChange={(event) => setNewVehicle((current) => ({ ...current, year: event.target.value }))} required type="number" value={newVehicle.year} /></label>
+            <label>Make<input onChange={(event) => setNewVehicle((current) => ({ ...current, make: event.target.value }))} required value={newVehicle.make} /></label>
+            <label>Model<input onChange={(event) => setNewVehicle((current) => ({ ...current, model: event.target.value }))} required value={newVehicle.model} /></label>
+            <label>Trim<input onChange={(event) => setNewVehicle((current) => ({ ...current, trim: event.target.value }))} value={newVehicle.trim} /></label>
+            <label>Odometer<input min="0" onChange={(event) => setNewVehicle((current) => ({ ...current, mileage: event.target.value }))} type="number" value={newVehicle.mileage} /></label>
+            <label>Unit<select onChange={(event) => setNewVehicle((current) => ({ ...current, mileageUnit: event.target.value }))} value={newVehicle.mileageUnit}><option value="km">Kilometres</option><option value="mi">Miles</option></select></label>
+            <button className="button primary compact-button" disabled={working === "add-vehicle"} type="submit">{working === "add-vehicle" ? "Adding…" : "Add Vehicle"}</button>
+          </form>
+        </div>}
+
+        {section === "appointment" && <form className="admin-client-form admin-client-booking-form" onSubmit={createAppointment}>
+          <div className="admin-client-section-heading wide"><div><p className="eyebrow">Admin booking</p><h3>Create an appointment</h3></div><span>The appointment appears in the member app immediately</span></div>
+          <label>Vehicle<select name="vehicleId"><option value="">Vehicle to be confirmed</option>{memberVehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicleLabel(vehicle)}</option>)}</select></label>
+          <label>Service<select name="serviceType" required><option value="">Select service</option>{serviceOptions.map((service) => <option key={service.label}>{service.label}</option>)}</select></label>
+          <label>Date<input min={localIsoDate(new Date())} name="preferredDate" required type="date" /></label>
+          <label>Time<input name="preferredTime" type="time" /></label>
+          <label>Status<select defaultValue="Booked" name="status"><option>Requested</option><option>In Review</option><option>Approved</option><option>Booked</option><option>Paid / Confirmed</option></select></label>
+          <label>Total (CAD)<input min="0" name="quotedTotal" placeholder="Can be set later" step="0.01" type="number" /></label>
+          <label>Payment<select defaultValue="custom" name="paymentMode"><option value="custom">Set later / custom</option><option value="deposit">Deposit then balance</option><option value="full">Full payment</option><option value="free">No charge</option></select></label>
+          <label className="wide">Internal/member notes<textarea name="notes" rows={4} /></label>
+          <button className="button primary compact-button" disabled={working === "create-booking"} type="submit">{working === "create-booking" ? "Creating…" : "Create Appointment"}</button>
+        </form>}
+      </div> : <div className="admin-list-empty">No clients match this search.</div>}
+      {editingVehicle && <AdminVehicleEditDialog onClose={() => setEditingVehicle(null)} onSave={saveEditedVehicle} saving={working === `edit-${editingVehicle.id}`} vehicle={editingVehicle} />}
     </section>
   );
 }
@@ -6754,6 +6930,46 @@ function AdminPortal({ onBack }) {
     }
   }
 
+  async function manageAdminClient(payload, method = "PATCH") {
+    setAdminError("");
+    setAdminNotice("");
+    try {
+      const response = await fetch("/.netlify/functions/admin-members", {
+        method,
+        headers: { "Content-Type": "application/json", "x-admin-token": adminToken },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Could not update this client account.");
+
+      if (["create-member", "update-member", "add-vehicle", "archive-vehicle"].includes(payload.action)) {
+        await Promise.all([
+          loadAdminMembers(adminToken, { keepNotice: true }),
+          loadVehicleIntelligence(adminToken, { keepNotice: true }),
+        ]);
+      }
+      if (payload.action === "create-booking") {
+        await Promise.all([
+          loadAdminRequests(adminToken, { keepNotice: true }),
+          loadVehicleIntelligence(adminToken, { keepNotice: true }),
+        ]);
+      }
+      const notices = {
+        "create-member": "Client login and profile created. You can now add vehicles or book an appointment for them.",
+        "update-member": "Client account, contact information, and login details were updated.",
+        "add-vehicle": "Vehicle added to the client's Garage and queued for maintenance scheduling.",
+        "archive-vehicle": "Vehicle archived. Its bookings, documents, and service history remain stored.",
+        "create-booking": "Appointment created and added to the member's booking list.",
+        "set-temporary-password": "The client's temporary password was updated.",
+      };
+      setAdminNotice(notices[payload.action] || "Client account updated.");
+      return result;
+    } catch (error) {
+      setAdminError(error.message || "Could not update this client account.");
+      throw error;
+    }
+  }
+
   async function updateConsultationStatus(id, status) {
     setAdminError("");
     try {
@@ -6776,7 +6992,7 @@ function AdminPortal({ onBack }) {
     { id: "vehicle-calendars", label: "Car Calendars", icon: Car },
     { id: "crm", label: "CRM", icon: MessageCircle },
     { id: "requests", label: "Bookings", icon: ClipboardCheck },
-    { id: "member-activity", label: "Members", icon: Users },
+    { id: "member-activity", label: "Clients", icon: Users },
     { id: "vehicle-intelligence", label: "Vehicles", icon: Car },
   ];
   const secondaryAdminNavigation = [
@@ -6820,8 +7036,8 @@ function AdminPortal({ onBack }) {
       description: "Manage upcoming membership calls.",
     },
     "member-activity": {
-      title: "Members",
-      description: "Find members and review their account activity.",
+      title: "Client Management",
+      description: "Manage client accounts, vehicles, and appointments from one place.",
     },
     "past-events": {
       title: "Past Events",
@@ -6950,9 +7166,12 @@ function AdminPortal({ onBack }) {
         {adminMenu === "vehicle-intelligence" && <AdminVehicleIntelligence data={vehicleIntelligence} onAction={updateVehicleIntelligence} />}
 
         {adminMenu === "member-activity" && (
-          <AdminMemberDirectory
+          <AdminClientManagement
             members={adminMembers}
+            onAction={manageAdminClient}
             requests={serviceRequests}
+            vehicles={ensureList(vehicleIntelligence?.vehicles)}
+            onVehicleUpdate={updateVehicleIntelligence}
             onOpenBooking={(requestId) => {
               setSelectedAdminRequestId(requestId);
               setAdminMenu("requests");
