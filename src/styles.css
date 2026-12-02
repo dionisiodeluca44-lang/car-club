@@ -4549,7 +4549,7 @@ textarea:focus {
 
 .valuation-source-links {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: 1fr auto;
   align-items: center;
   gap: 0.75rem;
   margin-top: 1rem;
@@ -4572,6 +4572,36 @@ textarea:focus {
   font-size: 0.82rem;
   font-weight: 900;
   white-space: nowrap;
+}
+
+.valuation-source-links button,
+.active-valuation-action button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  white-space: nowrap;
+}
+
+.active-valuation-action {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.85rem;
+  border: 1px solid rgba(229, 200, 121, 0.28);
+  border-radius: var(--radius);
+  background: rgba(201, 164, 92, 0.08);
+}
+
+.active-valuation-action > div {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.active-valuation-action span {
+  color: var(--muted);
+  line-height: 1.45;
 }
 
 .valuation-entry-form {
@@ -12156,8 +12186,14 @@ textarea:focus {
 
   .valuation-summary-grid,
   .valuation-readiness,
-  .valuation-source-links {
+  .valuation-source-links,
+  .active-valuation-action {
     grid-template-columns: 1fr;
+  }
+
+  .valuation-source-links button,
+  .active-valuation-action button {
+    width: 100%;
   }
 
   .valuation-source-links a {

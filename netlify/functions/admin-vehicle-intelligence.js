@@ -7,6 +7,7 @@ import { getOutreachIntelligence, runOutreachIntelligence } from "../lib/outreac
 import { unresolvedAutomaticRule, vehicleRuleSignature, verifiedRuleCanAutoActivate } from "../../shared/maintenanceRuleAutomation.js";
 import { isValidVin, normalizeVin } from "../../shared/vinDecoder.js";
 import { normalizeVehicleAdminProfile } from "../../shared/vehicleAdminProfile.js";
+import { createActiveVehicleValuation } from "../lib/activeVehicleValuation.js";
 
 const adminPassword = process.env.ADMIN_PORTAL_PASSWORD;
 const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -34,6 +35,15 @@ function integerOrNull(value) {
   if (value === "" || value == null) return null;
   const integer = Number.parseInt(value, 10);
   return Number.isInteger(integer) && integer > 0 ? integer : null;
+}
+
+function currencyValueToCents(value) {
+  const amount = Number.parseFloat(String(value || "").replace(/[^0-9.]/g, ""));
+  return Number.isFinite(amount) && amount > 0 ? Math.round(amount * 100) : 0;
+}
+
+function cadLabel(valueCents) {
+  return new Intl.NumberFormat("en-CA", { style: "currency", currency: "CAD", maximumFractionDigits: 0 }).format(valueCents / 100);
 }
 
 function stableKey(value) {
@@ -242,6 +252,10 @@ async function adminUpdateVehicle(payload) {
   }
 
   const now = new Date().toISOString();
+  const nextMarketValueCents = currencyValueToCents(payload.marketValue);
+  if (payload.marketValue && !nextMarketValueCents) {
+    throw Object.assign(new Error("Enter a valid Canadian-dollar vehicle value or leave it blank."), { statusCode: 400 });
+  }
   const nextAdminProfile = normalizeVehicleAdminProfile(payload.adminProfile);
   const { data: previousAdminProfile, error: previousAdminProfileError } = await supabase
     .from("vehicle_admin_profiles")
@@ -273,6 +287,7 @@ async function adminUpdateVehicle(payload) {
     horsepower: clean(payload.horsepower, 40) || null,
     usage: clean(payload.usage, 160) || null,
     ownership_status: clean(payload.ownershipStatus, 80) || "owned",
+    market_value: nextMarketValueCents ? cadLabel(nextMarketValueCents) : vehicle.market_value,
     maintenance_recalculation_required: true,
     maintenance_recalculation_requested_at: now,
     outreach_recalculation_required: true,
@@ -292,6 +307,28 @@ async function adminUpdateVehicle(payload) {
     }
     throw error;
   }
+  const previousMarketValueCents = currencyValueToCents(vehicle.market_value);
+  if (nextMarketValueCents && nextMarketValueCents !== previousMarketValueCents) {
+    const { error: valuationError } = await supabase.from("vehicle_valuation_history").insert({
+      vehicle_id: vehicle.id,
+      user_id: vehicle.user_id,
+      value_cents: nextMarketValueCents,
+      currency: "CAD",
+      source: "White Glove administrator",
+      source_type: "manual",
+      note: "Value entered by White Glove Concierge in the administrator portal.",
+      observed_at: now,
+    });
+    if (valuationError && !["42P01", "PGRST205"].includes(valuationError.code)) throw valuationError;
+  }
+  let activeValuation = null;
+  if (payload.refreshActiveValuation) {
+    try {
+      activeValuation = await createActiveVehicleValuation({ supabase, vehicleId: vehicle.id, requestedBy: "administrator" });
+    } catch (valuationError) {
+      throw Object.assign(new Error(`Vehicle details were saved, but the active valuation could not be refreshed: ${valuationError.message}`), { statusCode: valuationError.statusCode || 502 });
+    }
+  }
   await audit({
     action: "admin_update_vehicle",
     entityId: vehicle.id,
@@ -299,7 +336,7 @@ async function adminUpdateVehicle(payload) {
     previousValue: { ...vehicle, admin_profile: previousAdminProfile?.profile || {} },
     nextValue: { ...data, admin_profile: nextAdminProfile },
   });
-  return { ...data, admin_profile: nextAdminProfile, admin_profile_updated_at: now };
+  return { ...data, admin_profile: nextAdminProfile, admin_profile_updated_at: now, active_valuation: activeValuation };
 }
 
 async function recordService(payload) {

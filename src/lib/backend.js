@@ -747,6 +747,26 @@ export async function askVehicleAssistant(vehicleId, question) {
   return payload;
 }
 
+export async function refreshActiveVehicleValuation(vehicleId) {
+  if (!vehicleId) throw new Error("Choose a vehicle before refreshing its value.");
+  const accessToken = await getCurrentAccessToken();
+  if (!accessToken) throw new Error("Sign in before refreshing a vehicle value.");
+
+  const response = await fetch(`${productionSiteUrl}/.netlify/functions/active-vehicle-valuation`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ vehicleId }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload.error || "The active vehicle valuation could not be completed right now.");
+  }
+  return payload.valuation;
+}
+
 export async function uploadServiceDocumentToSignedUrl(upload, file) {
   if (!supabase || !upload?.path || !upload?.token || !file) {
     throw new Error("The secure upload could not be prepared.");

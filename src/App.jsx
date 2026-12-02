@@ -68,6 +68,7 @@ import {
   loadVehicles,
   requestPasswordReset,
   reportFeedPost,
+  refreshActiveVehicleValuation,
   resendConfirmationEmail,
   signIn,
   signOut,
@@ -2356,6 +2357,23 @@ function latestVehicleValuation(vehicle, valuations = []) {
     .sort((left, right) => new Date(right.observedAt || 0) - new Date(left.observedAt || 0))[0] || null;
 }
 
+function recordedVehicleValuations(vehicle, valuations = []) {
+  return ensureList(valuations)
+    .filter((valuation) => valuation.vehicleId === vehicle.id && Number(valuation.valueCents) > 0)
+    .sort((left, right) => new Date(left.observedAt || left.createdAt || 0) - new Date(right.observedAt || right.createdAt || 0));
+}
+
+function valuationChange(startValueCents, currentValueCents) {
+  const start = Number(startValueCents) || 0;
+  const current = Number(currentValueCents) || 0;
+  if (!start || !current) return null;
+  const amountCents = current - start;
+  return {
+    amountCents,
+    percent: (amountCents / start) * 100,
+  };
+}
+
 function vehicleAnnualDepreciationRate(vehicle) {
   const label = `${vehicle.make || ""} ${vehicle.model || ""}`.toLowerCase();
   if (label.match(/ferrari|lamborghini|mclaren|gt3|911|collector|classic/)) return 0.025;
@@ -2370,6 +2388,19 @@ function vehicleValuationTrend(vehicle, valuations = []) {
   const startYear = Number.isFinite(vehicleYear) ? Math.max(vehicleYear, currentYear - 15) : currentYear - 5;
   const latest = latestVehicleValuation(vehicle, valuations);
   const currentValueCents = latest?.valueCents || marketValueCents(vehicleMarketValue(vehicle));
+  const recordedValues = recordedVehicleValuations(vehicle, valuations);
+  if (recordedValues.length >= 2) {
+    return recordedValues.map((valuation) => {
+      const date = new Date(valuation.observedAt || valuation.createdAt || Date.now());
+      return {
+        year: Number.isNaN(date.getTime()) ? "Recorded" : date.getFullYear(),
+        label: Number.isNaN(date.getTime()) ? "Recorded" : date.toLocaleDateString("en-CA", { month: "short", year: "2-digit" }),
+        valueCents: valuation.valueCents,
+        recorded: true,
+        source: valuation.source || "Recorded value",
+      };
+    });
+  }
   const rate = vehicleAnnualDepreciationRate(vehicle);
   const recordedByYear = new Map();
 
@@ -3640,6 +3671,20 @@ function App() {
     return nextGarage.find((vehicle) => vehicle.id === vehicleId);
   }
 
+  async function refreshVehicleValuation(vehicleId) {
+    if (!isBackendConfigured || !member?.id) {
+      throw new Error("Active market valuation requires a signed-in member account.");
+    }
+    const valuation = await refreshActiveVehicleValuation(vehicleId);
+    const [nextGarage, nextValuations] = await Promise.all([
+      loadVehicles(member.id),
+      loadVehicleValuations(member.id),
+    ]);
+    setGarage(ensureList(nextGarage));
+    setVehicleValuations(ensureList(nextValuations));
+    return valuation;
+  }
+
   async function deleteVehicle(vehicleId) {
     if (isBackendConfigured && member?.id) {
       await deleteVehicleRecord(vehicleId);
@@ -3866,7 +3911,7 @@ function App() {
       reactions: [],
     };
     const cancelledPreviewAppointment = { ...previewAppointment, id: "cancelled-preview-request", status: "Cancelled" };
-    return <MemberApp appointments={[previewAppointment, cancelledPreviewAppointment]} benefitUsage={[]} feedPosts={[previewPost]} garage={[previewVehicle]} member={previewMember} membershipRevenueEvents={[{ amountPaidCents: 900000, paidAt: new Date().toISOString() }]} onAddAppointment={async (request) => ({ ...request, id: crypto.randomUUID(), status: "Requested" })} onAddFeedComment={async () => {}} onAddFeedPost={async () => {}} onAddVehicle={async () => {}} onDeleteAccount={async () => {}} onDeleteFeedPost={async () => {}} onDeleteVehicle={async () => {}} onEditFeedPost={async () => {}} onLogout={() => {}} onRefreshFeedPosts={async () => {}} onRefreshMemberAppData={async () => {}} onToggleFeedReaction={async () => {}} onUpdateAppointment={async (id, updates) => ({ id, ...previewAppointment, ...updates })} onUpdateMember={async () => {}} onUpdateVehicle={async () => {}} serviceDocuments={[]} servicePricing={{}} vehicleValuations={[]} />;
+    return <MemberApp appointments={[previewAppointment, cancelledPreviewAppointment]} benefitUsage={[]} feedPosts={[previewPost]} garage={[previewVehicle]} member={previewMember} membershipRevenueEvents={[{ amountPaidCents: 900000, paidAt: new Date().toISOString() }]} onAddAppointment={async (request) => ({ ...request, id: crypto.randomUUID(), status: "Requested" })} onAddFeedComment={async () => {}} onAddFeedPost={async () => {}} onAddVehicle={async () => {}} onDeleteAccount={async () => {}} onDeleteFeedPost={async () => {}} onDeleteVehicle={async () => {}} onEditFeedPost={async () => {}} onLogout={() => {}} onRefreshActiveValuation={async () => { throw new Error("Active valuation is available after sign-in."); }} onRefreshFeedPosts={async () => {}} onRefreshMemberAppData={async () => {}} onToggleFeedReaction={async () => {}} onUpdateAppointment={async (id, updates) => ({ id, ...previewAppointment, ...updates })} onUpdateMember={async () => {}} onUpdateVehicle={async () => {}} serviceDocuments={[]} servicePricing={{}} vehicleValuations={[]} />;
   }
 
   if (mode === "login") {
@@ -3968,7 +4013,7 @@ function App() {
       );
     }
 
-    return <MemberApp appointments={appointments} benefitUsage={benefitUsage} feedPosts={feedPosts} garage={garage} initialCompletion={checkoutCompletion} member={member} membershipRevenueEvents={membershipRevenueEvents} onAddAppointment={addAppointment} onAddFeedComment={addFeedPostComment} onAddFeedPost={addFeedPost} onAddVehicle={addVehicle} onDeleteAccount={handleDeleteAccount} onDeleteFeedPost={deleteFeedPost} onDeleteVehicle={deleteVehicle} onEditFeedPost={editFeedPost} onLogout={handleLogout} onRefreshFeedPosts={refreshFeedPosts} onRefreshMemberAppData={refreshMemberAppData} onToggleFeedReaction={toggleFeedPostReaction} onUpdateAppointment={updateAppointment} onUpdateMember={handleUpdateMember} onUpdateVehicle={updateVehicle} serviceDocuments={serviceDocuments} servicePricing={servicePricing} vehicleValuations={vehicleValuations} />;
+    return <MemberApp appointments={appointments} benefitUsage={benefitUsage} feedPosts={feedPosts} garage={garage} initialCompletion={checkoutCompletion} member={member} membershipRevenueEvents={membershipRevenueEvents} onAddAppointment={addAppointment} onAddFeedComment={addFeedPostComment} onAddFeedPost={addFeedPost} onAddVehicle={addVehicle} onDeleteAccount={handleDeleteAccount} onDeleteFeedPost={deleteFeedPost} onDeleteVehicle={deleteVehicle} onEditFeedPost={editFeedPost} onLogout={handleLogout} onRefreshActiveValuation={refreshVehicleValuation} onRefreshFeedPosts={refreshFeedPosts} onRefreshMemberAppData={refreshMemberAppData} onToggleFeedReaction={toggleFeedPostReaction} onUpdateAppointment={updateAppointment} onUpdateMember={handleUpdateMember} onUpdateVehicle={updateVehicle} serviceDocuments={serviceDocuments} servicePricing={servicePricing} vehicleValuations={vehicleValuations} />;
   }
 
   if (mode === "app") {
@@ -4169,7 +4214,10 @@ function PrivacyPolicy({ onBack }) {
 
         <h2>Optional AI Valuation</h2>
         <p>
-          When a member chooses Ask ChatGPT, the app sends a draft valuation request using selected non-sensitive vehicle details, recorded values, and a broad Canadian location. The request excludes the member's identity, full address, full postal code, VIN, licence plate, and insurance details. The member can review the draft before submitting it as a chat to ChatGPT, which is operated by OpenAI under its own terms and privacy policy.
+          When a member or authorized White Glove administrator requests an Active Valuation, selected vehicle specifications, mileage, prior value history, a broad Canadian location, and any uploaded window sticker or factory build sheet are processed through OpenAI to review factory equipment and research current Canadian market evidence. The request does not include the member's name, email, phone number, full address, licence plate, or insurance details. Factory documents may contain a VIN or other information placed on the original document. The result is clearly identified as an estimate rather than an official appraisal and is saved as a dated valuation snapshot.
+        </p>
+        <p>
+          The separate Ask ChatGPT handoff copies a member-reviewed question and selected vehicle details to the clipboard before opening ChatGPT. ChatGPT and OpenAI operate under their own terms and privacy policy.
         </p>
 
         <h2>Member Choices</h2>
@@ -5695,6 +5743,7 @@ function adminVehicleForm(vehicle = {}) {
     horsepower: vehicle.horsepower || "",
     usage: vehicle.usage || "",
     ownershipStatus: vehicle.ownership_status || "owned",
+    marketValue: vehicle.market_value || "",
     adminProfile: normalizeVehicleAdminProfile(vehicle.admin_profile || {}),
   };
 }
@@ -5748,7 +5797,7 @@ function AdminVehicleEditDialog({ onClose, onSave, saving, vehicle }) {
     event.preventDefault();
     setSaveError("");
     try {
-      await onSave(details);
+      await onSave({ ...details, refreshActiveValuation: event.nativeEvent?.submitter?.value === "refresh-valuation" });
     } catch (error) {
       setSaveError(error.message || "Could not save this vehicle.");
     }
@@ -5777,11 +5826,12 @@ function AdminVehicleEditDialog({ onClose, onSave, saving, vehicle }) {
           <label>Fuel type<input onChange={(event) => updateField("fuelType", event.target.value)} type="text" value={details.fuelType} /></label>
           <label>Primary use<input onChange={(event) => updateField("usage", event.target.value)} placeholder="Daily, seasonal, collection…" type="text" value={details.usage} /></label>
           <label>Ownership<select onChange={(event) => updateField("ownershipStatus", event.target.value)} value={details.ownershipStatus}><option value="owned">Owned</option><option value="leased">Leased</option><option value="financed">Financed</option><option value="consigned">Consigned</option><option value="other">Other</option></select></label>
+          <label>Current value (CAD)<input inputMode="decimal" onChange={(event) => updateField("marketValue", event.target.value)} placeholder="Example: 18500" type="text" value={details.marketValue} /><small>Every changed value is saved as a dated point on the member's chart.</small></label>
           <label>Current odometer<input aria-describedby="admin-edit-odometer-help" readOnly value={vehicle.mileage ? `${Number(vehicle.mileage).toLocaleString()} ${vehicle.mileage_unit || "km"}` : "No reading recorded"} /><small id="admin-edit-odometer-help">Update mileage from the calendar or vehicle profile so its history stays accurate.</small></label>
         </div>
         <AdminVehicleServiceProfileFields onChange={(adminProfile) => updateField("adminProfile", adminProfile)} profile={details.adminProfile} />
         <p className="admin-vehicle-edit-note">Saving queues the maintenance schedule for recalculation. VIN lookup only fills blank fields and never replaces details already recorded.</p>
-        <footer><button className="button secondary" disabled={saving} onClick={onClose} type="button">Cancel</button><button className="button primary" disabled={saving} type="submit">{saving ? "Saving…" : "Save vehicle"}</button></footer>
+        <footer><button className="button secondary" disabled={saving} onClick={onClose} type="button">Cancel</button><button className="button secondary" disabled={saving} type="submit" value="refresh-valuation"><RefreshCw size={16} />{saving ? "Researching…" : "Save + Refresh Value"}</button><button className="button primary" disabled={saving} type="submit" value="save">{saving ? "Saving…" : "Save vehicle"}</button></footer>
       </form>
     </section>
   </div>;
@@ -8031,7 +8081,7 @@ function NotificationCenter({ notifications, onClose, onDismiss, onOpen }) {
   );
 }
 
-function MemberApp({ appointments, benefitUsage, feedPosts, garage, initialCompletion, member, membershipRevenueEvents, onAddAppointment, onAddFeedComment, onAddFeedPost, onAddVehicle, onDeleteAccount, onDeleteFeedPost, onDeleteVehicle, onEditFeedPost, onLogout, onRefreshFeedPosts, onRefreshMemberAppData, onToggleFeedReaction, onUpdateAppointment, onUpdateMember, onUpdateVehicle, serviceDocuments, servicePricing, vehicleValuations }) {
+function MemberApp({ appointments, benefitUsage, feedPosts, garage, initialCompletion, member, membershipRevenueEvents, onAddAppointment, onAddFeedComment, onAddFeedPost, onAddVehicle, onDeleteAccount, onDeleteFeedPost, onDeleteVehicle, onEditFeedPost, onLogout, onRefreshActiveValuation, onRefreshFeedPosts, onRefreshMemberAppData, onToggleFeedReaction, onUpdateAppointment, onUpdateMember, onUpdateVehicle, serviceDocuments, servicePricing, vehicleValuations }) {
   const [activeTab, setActiveTab] = useState("home");
   const [completion, setCompletion] = useState(null);
   const [instantBooking, setInstantBooking] = useState(null);
@@ -8272,7 +8322,7 @@ function MemberApp({ appointments, benefitUsage, feedPosts, garage, initialCompl
         </div>
         <div className="member-tab-panel" hidden={Boolean(completion) || activeTab !== "garage"}>
           <MemberPanelErrorBoundary resetKey={`garage-${tabRefreshKeys.garage}`} onRecover={() => navigateToTab("home")}>
-            <GarageScreen key={`garage-${tabRefreshKeys.garage}`} activeVehicleId={activeVehicleId} deepLinkedVehicleId={notificationVehicleId} appointments={appointmentList} garage={garageList} member={member} onAddAppointment={onAddAppointment} onAddVehicle={onAddVehicle} onDeleteVehicle={onDeleteVehicle} onSelectVehicle={selectActiveVehicle} onUpdateVehicle={onUpdateVehicle} onComplete={showCompletion} serviceDocuments={serviceDocuments} vehicleValuations={vehicleValuations} />
+            <GarageScreen key={`garage-${tabRefreshKeys.garage}`} activeVehicleId={activeVehicleId} deepLinkedVehicleId={notificationVehicleId} appointments={appointmentList} garage={garageList} member={member} onAddAppointment={onAddAppointment} onAddVehicle={onAddVehicle} onDeleteVehicle={onDeleteVehicle} onRefreshActiveValuation={onRefreshActiveValuation} onSelectVehicle={selectActiveVehicle} onUpdateVehicle={onUpdateVehicle} onComplete={showCompletion} serviceDocuments={serviceDocuments} vehicleValuations={vehicleValuations} />
           </MemberPanelErrorBoundary>
         </div>
         <div className="member-tab-panel" hidden={Boolean(completion) || activeTab !== "schedule"}>
@@ -9058,7 +9108,7 @@ function VehicleAssistantDialog({ initialVehicleId, onClose, onSelectVehicle, ve
   );
 }
 
-function GarageScreen({ activeVehicleId, appointments, deepLinkedVehicleId, garage, member, onAddAppointment, onAddVehicle, onDeleteVehicle, onSelectVehicle, onUpdateVehicle, onComplete, serviceDocuments, vehicleValuations }) {
+function GarageScreen({ activeVehicleId, appointments, deepLinkedVehicleId, garage, member, onAddAppointment, onAddVehicle, onDeleteVehicle, onRefreshActiveValuation, onSelectVehicle, onUpdateVehicle, onComplete, serviceDocuments, vehicleValuations }) {
   const garageList = ensureList(garage);
   const valuationList = ensureList(vehicleValuations);
   const serviceReminders = useMemo(() => buildServiceReminders(garageList, member.plan), [garageList, member.plan]);
@@ -9076,6 +9126,7 @@ function GarageScreen({ activeVehicleId, appointments, deepLinkedVehicleId, gara
   const [recordsOpen, setRecordsOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [requestError, setRequestError] = useState("");
+  const [valuationRefresh, setValuationRefresh] = useState({ vehicleId: "", status: "", message: "" });
   const garageListRef = useRef(null);
   const valueHistoryRef = useRef(null);
   const garageValueRef = useRef(null);
@@ -9147,6 +9198,22 @@ function GarageScreen({ activeVehicleId, appointments, deepLinkedVehicleId, gara
     }
   }
 
+  async function refreshValuation(vehicleId) {
+    if (!vehicleId || valuationRefresh.status === "loading") return;
+    setValuationRefresh({ vehicleId, status: "loading", message: "Researching current Canadian market evidence and reviewing factory documents…" });
+    try {
+      const result = await onRefreshActiveValuation(vehicleId);
+      const evidence = [
+        result.buildSheetReviewed ? "build sheet reviewed" : "vehicle details reviewed",
+        `${result.comparableCount || 0} current comparable source${result.comparableCount === 1 ? "" : "s"}`,
+        `${result.confidence || "Estimated"} confidence`,
+      ].join(" · ");
+      setValuationRefresh({ vehicleId, status: "success", message: `Active valuation saved. ${evidence}.` });
+    } catch (error) {
+      setValuationRefresh({ vehicleId, status: "error", message: error.message || "The active valuation could not be completed." });
+    }
+  }
+
   if (selectedVehicle) {
     return (
       <VehicleDetailScreen
@@ -9155,6 +9222,7 @@ function GarageScreen({ activeVehicleId, appointments, deepLinkedVehicleId, gara
         onComplete={onComplete}
         onDeleteVehicle={onDeleteVehicle}
         onGetOffer={onAddAppointment}
+        onRefreshActiveValuation={onRefreshActiveValuation}
         onUpdateVehicle={onUpdateVehicle}
         vehicle={selectedVehicle}
         valuations={valuationList.filter((valuation) => valuation.vehicleId === selectedVehicle.id)}
@@ -9253,7 +9321,9 @@ function GarageScreen({ activeVehicleId, appointments, deepLinkedVehicleId, gara
           <GarageVehicleValueChart
             member={member}
             onOpenAssistant={() => setAssistantOpen(true)}
+            onRefreshValuation={() => refreshValuation(chartVehicle.id)}
             onSelect={() => openVehicle(chartVehicle.id)}
+            refreshState={valuationRefresh.vehicleId === chartVehicle.id ? valuationRefresh : { status: "", message: "" }}
             vehicle={chartVehicle}
             valuations={valuationList.filter((valuation) => valuation.vehicleId === chartVehicle.id)}
           />
@@ -12189,9 +12259,12 @@ function AiVehicleValuationAction({ onOpenAssistant, vehicle }) {
   );
 }
 
-function GarageVehicleValueChart({ onOpenAssistant, onSelect, vehicle, valuations }) {
+function GarageVehicleValueChart({ onOpenAssistant, onRefreshValuation, onSelect, refreshState, vehicle, valuations }) {
   const latestValuation = latestVehicleValuation(vehicle, valuations);
   const currentValueCents = latestValuation?.valueCents || marketValueCents(vehicleMarketValue(vehicle));
+  const recordedValues = recordedVehicleValuations(vehicle, valuations);
+  const startingValueCents = recordedValues[0]?.valueCents || currentValueCents;
+  const change = valuationChange(startingValueCents, currentValueCents);
   const trend = vehicleValuationTrend(vehicle, valuations);
   const values = trend.map((point) => point.valueCents).filter((value) => Number(value) > 0);
   const vehicleName = vehicleLabel(vehicle);
@@ -12236,6 +12309,7 @@ function GarageVehicleValueChart({ onOpenAssistant, onSelect, vehicle, valuation
           <h3>{vehicleName}</h3>
           <strong>{formatCadCents(currentValueCents)}</strong>
           <small>{latestValuation ? `${latestValuation.source} · ${formatValuationDate(latestValuation.observedAt)}` : "White Glove modeled estimate"}</small>
+          {recordedValues.length > 0 && <small>Started at {formatCadCents(startingValueCents)}{change ? ` · ${change.amountCents >= 0 ? "+" : ""}${formatCadCents(change.amountCents)} (${change.percent >= 0 ? "+" : ""}${change.percent.toFixed(1)}%)` : ""}</small>}
         </div>
         <button className="text-button" type="button" onClick={onSelect}>View details</button>
       </div>
@@ -12255,7 +12329,7 @@ function GarageVehicleValueChart({ onOpenAssistant, onSelect, vehicle, valuation
           {points.map((point, index) => (
             <g key={`${point.year}-${index}`}>
               {(index % labelStep === 0 || index === points.length - 1) && (
-                <text x={point.x} y={chartHeight - 11} textAnchor="middle">{point.year}</text>
+                <text x={point.x} y={chartHeight - 11} textAnchor="middle">{point.label || point.year}</text>
               )}
               <circle className={point.recorded ? "recorded-point" : "modeled-point"} cx={point.x} cy={point.y} r={point.recorded ? 5 : 3}>
                 <title>{`${point.year}: ${formatCadCents(point.valueCents)} · ${point.source}`}</title>
@@ -12268,12 +12342,17 @@ function GarageVehicleValueChart({ onOpenAssistant, onSelect, vehicle, valuation
         <span><i className="recorded-dot" /> Recorded</span>
         <span><i className="modeled-dot" /> Modeled history</span>
       </div>
+      <div className="active-valuation-action">
+        <div><strong>Active Canadian valuation</strong><span>Search current market evidence and scan the window sticker or build sheet when available.</span></div>
+        <button className="button primary compact-button" disabled={refreshState?.status === "loading"} onClick={onRefreshValuation} type="button"><RefreshCw size={16} />{refreshState?.status === "loading" ? "Researching…" : "Refresh Value"}</button>
+      </div>
+      {refreshState?.message && <div className={refreshState.status === "error" ? "error-message" : "success-message"} role="status">{refreshState.message}</div>}
       <AiVehicleValuationAction onOpenAssistant={onOpenAssistant} vehicle={vehicle} />
     </section>
   );
 }
 
-function VehicleDetailScreen({ appointments, onBack, onComplete, onDeleteVehicle, onGetOffer, onUpdateVehicle, vehicle, valuations }) {
+function VehicleDetailScreen({ appointments, onBack, onComplete, onDeleteVehicle, onGetOffer, onRefreshActiveValuation, onUpdateVehicle, vehicle, valuations }) {
   const [photoPreviews, setPhotoPreviews] = useState([]);
   const [windowStickerDraft, setWindowStickerDraft] = useState(null);
   const [buildSheetDraft, setBuildSheetDraft] = useState(null);
@@ -12675,6 +12754,22 @@ function VehicleDetailScreen({ appointments, onBack, onComplete, onDeleteVehicle
     }
   }
 
+  async function refreshValuation() {
+    if (savingValuation) return;
+    setDetailError("");
+    setValuationNotice("Researching the current Canadian market and reviewing available factory documents…");
+    setSavingValuation(true);
+    try {
+      const result = await onRefreshActiveValuation(vehicle.id);
+      setValuationNotice(`Active valuation saved with ${result.confidence || "estimated"} confidence. ${result.buildSheetReviewed ? "The factory build sheet was reviewed." : "No readable factory build sheet was applied to this estimate."}`);
+    } catch (error) {
+      setValuationNotice("");
+      setDetailError(error.message || "The active valuation could not be completed.");
+    } finally {
+      setSavingValuation(false);
+    }
+  }
+
   async function requestOffer() {
     setDetailError("");
     setOfferRequested(false);
@@ -12791,6 +12886,7 @@ function VehicleDetailScreen({ appointments, onBack, onComplete, onDeleteVehicle
         latestValuation={latestValuation}
         marketValue={marketValue}
         onRecordValuation={recordValuation}
+        onRefreshValuation={refreshValuation}
         saving={savingValuation}
         trend={valuationTrend}
         valuationNotice={valuationNotice}
@@ -13207,13 +13303,17 @@ function VehicleDetailScreen({ appointments, onBack, onComplete, onDeleteVehicle
   );
 }
 
-function VehicleValuationPanel({ error, latestValuation, marketValue, onRecordValuation, saving, trend, valuationNotice, valuations, vehicle }) {
+function VehicleValuationPanel({ error, latestValuation, marketValue, onRecordValuation, onRefreshValuation, saving, trend, valuationNotice, valuations, vehicle }) {
   const currentValueCents = latestValuation?.valueCents || marketValueCents(marketValue);
   const lowValueCents = latestValuation?.lowValueCents || Math.round(currentValueCents * 0.92);
   const highValueCents = latestValuation?.highValueCents || Math.round(currentValueCents * 1.08);
   const recordedValues = ensureList(valuations)
     .filter((valuation) => Number(valuation.valueCents) > 0)
     .sort((left, right) => new Date(right.observedAt || 0) - new Date(left.observedAt || 0));
+  const chronologicalValues = [...recordedValues].reverse();
+  const startingValuation = chronologicalValues[0] || null;
+  const startingValueCents = startingValuation?.valueCents || currentValueCents;
+  const change = valuationChange(startingValueCents, currentValueCents);
   const values = trend.map((point) => point.valueCents);
   const minValue = Math.min(...values, currentValueCents) * 0.92;
   const maxValue = Math.max(...values, currentValueCents) * 1.04;
@@ -13260,12 +13360,22 @@ function VehicleValuationPanel({ error, latestValuation, marketValue, onRecordVa
 
       <div className="valuation-summary-grid">
         <article>
+          <span>Starting recorded value</span>
+          <strong>{startingValueCents > 0 ? formatCadCents(startingValueCents) : "Not recorded"}</strong>
+          <small>{startingValuation ? `${startingValuation.source} · ${formatValuationDate(startingValuation.observedAt)}` : "The first saved value becomes the starting point"}</small>
+        </article>
+        <article>
           <span>Current tracked value</span>
           <strong>{currentValueCents > 0 ? formatCadCents(currentValueCents) : "Not enough details"}</strong>
           <small>{currentValueCents > 0 ? (latestValuation ? `${latestValuation.source} · ${formatValuationDate(latestValuation.observedAt)}` : "White Glove modeled estimate") : "Add year, make, and model to begin an estimate"}</small>
         </article>
         <article>
-          <span>Indicative Canadian range</span>
+          <span>Change since starting value</span>
+          <strong>{change ? `${change.amountCents >= 0 ? "+" : ""}${formatCadCents(change.amountCents)}` : "No change yet"}</strong>
+          <small>{change ? `${change.percent >= 0 ? "+" : ""}${change.percent.toFixed(1)}% since ${formatValuationDate(startingValuation?.observedAt)}` : "Save another value to begin tracking change"}</small>
+        </article>
+        <article>
+          <span>Current Canadian range</span>
           <strong>{currentValueCents > 0 ? `${formatCadCents(lowValueCents)}–${formatCadCents(highValueCents)}` : "Pending"}</strong>
           <small>{currentValueCents > 0 ? (latestValuation?.lowValueCents || latestValuation?.highValueCents ? "Range supplied by valuation source" : "Modeled ±8% range") : "More information produces a more useful range"}</small>
         </article>
@@ -13288,7 +13398,7 @@ function VehicleValuationPanel({ error, latestValuation, marketValue, onRecordVa
             {chartPoints.map((point, index) => (
               <g key={`${point.year}-${index}`}>
                 {(index % labelStep === 0 || index === chartPoints.length - 1) && (
-                  <text className="year-label" x={point.x} y={chartHeight - 14} textAnchor="middle">{point.year}</text>
+                  <text className="year-label" x={point.x} y={chartHeight - 14} textAnchor="middle">{point.label || point.year}</text>
                 )}
                 <circle className={point.recorded ? "recorded-point" : "modeled-point"} cx={point.x} cy={point.y} r={point.recorded ? 6 : 3.5}>
                   <title>{`${point.year}: ${formatCadCents(point.valueCents)} · ${point.source}`}</title>
@@ -13310,11 +13420,10 @@ function VehicleValuationPanel({ error, latestValuation, marketValue, onRecordVa
 
       <div className="valuation-source-links">
         <div>
-          <strong>Verify the current Canadian value</strong>
-          <p>Use a Canadian valuation provider, then save the result below so the chart becomes a real ownership record.</p>
+          <strong>Refresh the active Canadian value</strong>
+          <p>White Glove researches current Canadian evidence and reviews the uploaded build sheet or window sticker before saving a new snapshot.</p>
         </div>
-        <a href="https://www.carfax.ca/car-value" target="_blank" rel="noreferrer">CARFAX Canada</a>
-        <a href="https://www.vmrcanada.com/" target="_blank" rel="noreferrer">VMR Canada</a>
+        <button className="button primary compact-button" disabled={saving} onClick={onRefreshValuation} type="button"><RefreshCw size={16} />{saving ? "Researching…" : "Refresh Active Value"}</button>
       </div>
 
       <form className="valuation-entry-form" onSubmit={onRecordValuation}>
